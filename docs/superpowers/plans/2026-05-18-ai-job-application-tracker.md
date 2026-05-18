@@ -1947,19 +1947,46 @@ git commit -m "feat: add match score route with validated JSON parsing"
 - Create: `components/ai/CoverLetterPanel.tsx`, `components/ai/TailorPanel.tsx`, `components/ai/MatchScorePanel.tsx`
 - Modify: `components/board/ApplicationForm.tsx`
 
+The cover-letter and tailor routes return a plain text stream (`toTextStreamResponse()`). The panels read it directly with `fetch` + a `ReadableStream` reader — no AI-SDK React hook, so it stays stable across SDK versions.
+
 - [ ] **Step 1: Create `components/ai/CoverLetterPanel.tsx`**
 
 ```tsx
 'use client';
 
-import { useCompletion } from 'ai/react';
+import { useState } from 'react';
 
 export function CoverLetterPanel({
   jobDescription, resume, company, role,
 }: { jobDescription: string; resume: string; company: string; role: string }) {
-  const { completion, complete, isLoading, error } = useCompletion({
-    api: '/api/ai/cover-letter',
-  });
+  const [completion, setCompletion] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function generate() {
+    setIsLoading(true);
+    setError(false);
+    setCompletion('');
+    try {
+      const res = await fetch('/api/ai/cover-letter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobDescription, resume, company, role }),
+      });
+      if (!res.ok || !res.body) throw new Error();
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        setCompletion((c) => c + decoder.decode(value, { stream: true }));
+      }
+    } catch {
+      setError(true);
+    } finally {
+      setIsLoading(false);
+    }
+  }
 
   return (
     <section className="rounded-lg border border-slate-200 p-3">
@@ -1968,7 +1995,7 @@ export function CoverLetterPanel({
         <button
           type="button"
           disabled={isLoading}
-          onClick={() => complete('', { body: { jobDescription, resume, company, role } })}
+          onClick={generate}
           className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-50"
         >
           {isLoading ? 'Generating...' : 'Generate'}
@@ -1988,14 +2015,39 @@ export function CoverLetterPanel({
 ```tsx
 'use client';
 
-import { useCompletion } from 'ai/react';
+import { useState } from 'react';
 
 export function TailorPanel({
   jobDescription, resume, company, role,
 }: { jobDescription: string; resume: string; company: string; role: string }) {
-  const { completion, complete, isLoading, error } = useCompletion({
-    api: '/api/ai/tailor',
-  });
+  const [completion, setCompletion] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function tailor() {
+    setIsLoading(true);
+    setError(false);
+    setCompletion('');
+    try {
+      const res = await fetch('/api/ai/tailor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobDescription, resume, company, role }),
+      });
+      if (!res.ok || !res.body) throw new Error();
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        setCompletion((c) => c + decoder.decode(value, { stream: true }));
+      }
+    } catch {
+      setError(true);
+    } finally {
+      setIsLoading(false);
+    }
+  }
 
   return (
     <section className="rounded-lg border border-slate-200 p-3">
@@ -2004,7 +2056,7 @@ export function TailorPanel({
         <button
           type="button"
           disabled={isLoading}
-          onClick={() => complete('', { body: { jobDescription, resume, company, role } })}
+          onClick={tailor}
           className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-50"
         >
           {isLoading ? 'Tailoring...' : 'Tailor'}
