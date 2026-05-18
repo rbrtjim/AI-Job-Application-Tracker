@@ -8,7 +8,9 @@ import { updateStatus } from '@/actions/applications';
 import { Column } from './Column';
 import { ApplicationForm } from './ApplicationForm';
 
-export function Board({ initialApplications }: { initialApplications: Application[] }) {
+export function Board({
+  initialApplications, resume,
+}: { initialApplications: Application[]; resume: string }) {
   const [apps, setApps] = useState(initialApplications);
   const [optimisticApps, moveOptimistic] = useOptimistic(
     apps,
@@ -68,6 +70,7 @@ export function Board({ initialApplications }: { initialApplications: Applicatio
       {(creating || editing) && (
         <ApplicationForm
           application={editing}
+          resume={resume}
           onClose={() => { setCreating(false); setEditing(null); }}
         />
       )}

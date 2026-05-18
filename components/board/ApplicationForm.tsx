@@ -6,10 +6,13 @@ import type { Application } from '@prisma/client';
 import {
   createApplication, updateApplication, deleteApplication,
 } from '@/actions/applications';
+import { CoverLetterPanel } from '@/components/ai/CoverLetterPanel';
+import { TailorPanel } from '@/components/ai/TailorPanel';
+import { MatchScorePanel } from '@/components/ai/MatchScorePanel';
 
 export function ApplicationForm({
-  application, onClose,
-}: { application: Application | null; onClose: () => void }) {
+  application, resume, onClose,
+}: { application: Application | null; resume: string; onClose: () => void }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +102,17 @@ export function ApplicationForm({
             </button>
           </div>
         </div>
+
+        {application && form.jobDesc && (
+          <div className="mt-2 flex flex-col gap-2 border-t border-slate-200 pt-3">
+            <CoverLetterPanel jobDescription={form.jobDesc} resume={resume}
+              company={form.company} role={form.role} />
+            <TailorPanel jobDescription={form.jobDesc} resume={resume}
+              company={form.company} role={form.role} />
+            <MatchScorePanel jobDescription={form.jobDesc} resume={resume}
+              company={form.company} role={form.role} />
+          </div>
+        )}
       </form>
     </div>
   );
