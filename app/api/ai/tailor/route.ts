@@ -1,14 +1,11 @@
 import { streamText } from 'ai';
 import { groqAI, GROQ_MODEL } from '@/lib/groq';
-import { getOwnerScope } from '@/lib/owner';
+import { guardAiRequest } from '@/lib/ai/guard';
 import { aiRequestSchema } from '@/lib/validation/ai';
 
 export async function POST(req: Request) {
-  try {
-    await getOwnerScope();
-  } catch {
-    return new Response('Unauthorized', { status: 401 });
-  }
+  const guard = await guardAiRequest(req);
+  if (!guard.ok) return new Response(guard.message, { status: guard.status });
 
   const parsed = aiRequestSchema.safeParse(await req.json());
   if (!parsed.success) {
