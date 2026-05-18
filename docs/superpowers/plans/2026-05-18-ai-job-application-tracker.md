@@ -825,10 +825,9 @@ This layer is the ownership-security boundary. The test uses the real Docker dat
 
 ```ts
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
 import { getApplications } from '@/lib/data/applications';
 
-const prisma = new PrismaClient();
 const userA = 'test-user-a';
 const userB = 'test-user-b';
 
@@ -845,7 +844,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.application.deleteMany({ where: { userId: { in: [userA, userB] } } });
   await prisma.user.deleteMany({ where: { id: { in: [userA, userB] } } });
-  await prisma.$disconnect();
 });
 
 describe('getApplications', () => {
@@ -918,10 +916,9 @@ Server Actions read the owner scope from request context, so the test exercises 
 
 ```ts
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
 import { createApplicationFor, deleteApplicationFor } from '@/actions/applications';
 
-const prisma = new PrismaClient();
 const owner = 'test-action-user';
 
 beforeAll(async () => {
@@ -931,7 +928,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.application.deleteMany({ where: { userId: owner } });
   await prisma.user.deleteMany({ where: { id: owner } });
-  await prisma.$disconnect();
 });
 
 describe('createApplicationFor', () => {
@@ -2872,14 +2868,10 @@ git commit -m "feat: enforce AI rate limits on all AI routes"
 `tests/demo.test.ts`:
 
 ```ts
-import { describe, it, expect, afterAll } from 'vitest';
-import { PrismaClient } from '@prisma/client';
+import { describe, it, expect } from 'vitest';
+import { prisma } from '@/lib/prisma';
 import { seedDemoSession, cleanupExpiredDemoData } from '@/lib/demo';
 import { createDemoSessionId } from '@/lib/session';
-
-const prisma = new PrismaClient();
-
-afterAll(async () => { await prisma.$disconnect(); });
 
 describe('seedDemoSession', () => {
   it('creates demo applications scoped to the session id', async () => {
