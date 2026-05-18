@@ -6,7 +6,9 @@
 
 **Architecture:** App Router with three layers — UI (`app/`, `components/`), Server Actions for all writes (`actions/`), and a service layer (`lib/`) including a data-access boundary (`lib/data/`) that scopes every read/write to its owner. Real users and sandboxed demo visitors share one set of tables via an owner-scope helper.
 
-**Tech Stack:** Next.js 14, TypeScript, Tailwind, Prisma + PostgreSQL (Docker dev / Supabase prod), NextAuth, Groq SDK + Vercel AI SDK, `@dnd-kit/core`, Recharts, Upstash Ratelimit, Zod, Vitest.
+**Tech Stack:** Next.js 14, TypeScript, Tailwind, Prisma + SQLite (dev; Supabase Postgres in prod — see `docs/DEPLOYMENT.md`), NextAuth, Groq SDK + Vercel AI SDK, `@dnd-kit/core`, Recharts, Upstash Ratelimit, Zod, Vitest.
+
+> **Database note:** dev uses SQLite for zero-install setup. SQLite has no native enum type, so the `Status` and `AnalysisType` enums are modelled as `String` columns, with the allowed values defined as TypeScript string-union types in `lib/types.ts` and enforced by Zod at every boundary. Deploying to Postgres requires switching the Prisma `provider` and regenerating migrations (documented in Task 25).
 
 ---
 
@@ -16,14 +18,13 @@
 - **Commits:** after every task. Conventional Commit prefixes (`feat:`, `test:`, `chore:`).
 - **TDD:** tasks for real logic (validators, data layer, actions, AI parsing, rate limiter, analytics) follow the failing-test-first cycle. Pure scaffolding and UI tasks use the stated manual verification instead.
 - **Run tests:** `npm run test -- <path>` (Vitest, configured in Task 2).
-- **Owner scope:** the type `OwnerScope = { userId: string } | { demoSessionId: string }`, defined in Task 6, is the single argument that every data-layer and action function takes to identify the caller.
+- **Owner scope:** the type `OwnerScope = { userId: string } | { demoSessionId: string }`, defined in Task 4, is the single argument that every data-layer and action function takes to identify the caller.
 
 ---
 
 ## File Structure
 
 ```
-docker-compose.yml                 Local Postgres 16
 .env.example                       Documented env vars
 .env.local                         Real values (gitignored)
 vitest.config.ts                   Test runner config
@@ -37,6 +38,7 @@ lib/groq.ts                        Groq client + AI helpers
 lib/rate-limit.ts                  Upstash limiter + in-memory fallback
 lib/session.ts                     Demo-session cookie mint/read
 lib/owner.ts                       OwnerScope type + getOwnerScope()
+lib/types.ts                       Status / AnalysisType string-union types + arrays
 lib/validation/application.ts      Zod schemas for application input
 lib/validation/ai.ts              Zod schemas for AI payloads + match-score response
 lib/data/applications.ts           Read queries (ownership-scoped)
@@ -224,20 +226,46 @@ git commit -m "chore: add dependencies, Docker Postgres, Vitest config"
 
 ---
 
-### Task 3: Prisma schema, client singleton, and migration
+### Task 3: Prisma schema (SQLite), shared types, client singleton, and migration
 
 **Files:**
-- Create: `prisma/schema.prisma`, `lib/prisma.ts`
+- Create: `prisma/schema.prisma`, `lib/prisma.ts`, `lib/types.ts`
+- Modify: `.env.example`, `.env.local`, `.gitignore`, `package.json`, `vitest.config.ts`
+- Remove: `docker-compose.yml`
 
-- [ ] **Step 1: Initialize Prisma**
+- [ ] **Step 1: Switch the env and tooling to SQLite**
 
-```bash
-npx prisma init --datasource-provider postgresql
+The dev database is SQLite — a single file, no Docker. Make these changes:
+
+1. In `.env.example`, replace the database section with:
+
+```env
+# Database — SQLite file for dev. Production uses Supabase Postgres (see docs/DEPLOYMENT.md).
+DATABASE_URL="file:./dev.db"
 ```
 
-This creates `prisma/schema.prisma` and a `.env` — delete the generated `.env` (we use `.env.local`; Prisma also reads `.env`, so instead keep `.env` containing only `DATABASE_URL` OR pass it explicitly). Simplest: keep a `.env` file containing just the `DATABASE_URL` line, identical to `.env.local`. Add `.env` to `.gitignore`.
+2. In `.env.local`, set `DATABASE_URL="file:./dev.db"` (keep the existing `NEXTAUTH_SECRET`).
+3. Delete `docker-compose.yml`.
+4. In `package.json`, remove the `"db:up"` script line (Docker is no longer used).
 
-- [ ] **Step 2: Write `prisma/schema.prisma`**
+- [ ] **Step 2: Initialize Prisma**
+
+```bash
+npx prisma init --datasource-provider sqlite
+```
+
+This creates `prisma/schema.prisma` and a `.env`. Prisma's CLI reads `.env`, so keep `.env` containing only the line `DATABASE_URL="file:./dev.db"`. Append these lines to `.gitignore`:
+
+```
+.env
+*.db
+*.db-journal
+prisma/dev.db
+```
+
+- [ ] **Step 3: Write `prisma/schema.prisma`**
+
+SQLite has no native enum type, so `Status` and `AnalysisType` are `String` columns; `@db.Text` is Postgres-only and is omitted (SQLite `String` is unbounded). Allowed values are defined in `lib/types.ts` (Step 6) and enforced by Zod.
 
 ```prisma
 generator client {
@@ -245,7 +273,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -253,7 +281,7 @@ model User {
   id            String        @id @default(cuid())
   email         String        @unique
   name          String?
-  resume        String?       @db.Text
+  resume        String?
   isDemo        Boolean       @default(false)
   applications  Application[]
   accounts      Account[]
@@ -269,11 +297,11 @@ model Application {
   company       String
   role          String
   jobUrl        String?
-  jobDesc       String?      @db.Text
+  jobDesc       String?
   salary        String?
-  status        Status       @default(APPLIED)
+  status        String       @default("APPLIED")
   order         Int          @default(0)
-  notes         String?      @db.Text
+  notes         String?
   appliedAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   aiAnalyses    AIAnalysis[]
@@ -286,8 +314,8 @@ model AIAnalysis {
   id            String       @id @default(cuid())
   applicationId String
   application   Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  type          AnalysisType
-  result        String       @db.Text
+  type          String
+  result        String
   matchScore    Int?
   createdAt     DateTime     @default(now())
 }
@@ -298,12 +326,12 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String? @db.Text
-  access_token      String? @db.Text
+  refresh_token     String?
+  access_token      String?
   expires_at        Int?
   token_type        String?
   scope             String?
-  id_token          String? @db.Text
+  id_token          String?
   session_state     String?
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -325,28 +353,14 @@ model VerificationToken {
 
   @@unique([identifier, token])
 }
-
-enum Status {
-  APPLIED
-  PHONE_SCREEN
-  INTERVIEW
-  OFFER
-  REJECTED
-}
-
-enum AnalysisType {
-  COVER_LETTER
-  RESUME_TAILOR
-  MATCH_SCORE
-}
 ```
 
-- [ ] **Step 3: Run the first migration**
+- [ ] **Step 4: Run the first migration**
 
 Run: `npx prisma migrate dev --name init`
-Expected: migration created and applied; Prisma Client generated.
+Expected: `prisma/dev.db` created, migration applied, Prisma Client generated.
 
-- [ ] **Step 4: Create `lib/prisma.ts`**
+- [ ] **Step 5: Create `lib/prisma.ts`**
 
 ```ts
 import { PrismaClient } from '@prisma/client';
@@ -359,11 +373,45 @@ export const prisma =
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
 ```
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Create `lib/types.ts`**
+
+The single source of truth for the values stored in the `Application.status` and `AIAnalysis.type` string columns.
+
+```ts
+export const STATUSES = [
+  'APPLIED', 'PHONE_SCREEN', 'INTERVIEW', 'OFFER', 'REJECTED',
+] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const ANALYSIS_TYPES = [
+  'COVER_LETTER', 'RESUME_TAILOR', 'MATCH_SCORE',
+] as const;
+export type AnalysisType = (typeof ANALYSIS_TYPES)[number];
+```
+
+- [ ] **Step 7: Make Vitest run DB tests serially**
+
+Later tasks have tests that write to the single SQLite file. Concurrent writers cause "database is locked" errors, so disable file parallelism. Update `vitest.config.ts` to:
+
+```ts
+import { defineConfig } from 'vitest/config';
+import tsconfigPaths from 'vite-tsconfig-paths';
+
+export default defineConfig({
+  plugins: [tsconfigPaths()],
+  test: {
+    environment: 'node',
+    include: ['tests/**/*.test.ts'],
+    fileParallelism: false,
+  },
+});
+```
+
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: add Prisma schema and client singleton"
+git commit -m "feat: add Prisma SQLite schema, shared types, and client singleton"
 ```
 
 ---
@@ -586,7 +634,8 @@ git commit -m "feat: add NextAuth with Google and dev-credentials providers"
 - [ ] **Step 1: Write `prisma/seed.ts`**
 
 ```ts
-import { PrismaClient, Status } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
+import { Status } from '../lib/types';
 
 const prisma = new PrismaClient();
 
@@ -597,11 +646,11 @@ const EXAMPLE_RESUME =
 const EXAMPLE_APPS: Array<{
   company: string; role: string; status: Status; salary?: string; order: number;
 }> = [
-  { company: 'Vercel', role: 'Frontend Engineer', status: Status.APPLIED, salary: '$150k', order: 0 },
-  { company: 'Linear', role: 'Full Stack Engineer', status: Status.PHONE_SCREEN, salary: '$160k', order: 0 },
-  { company: 'Supabase', role: 'Platform Engineer', status: Status.INTERVIEW, salary: '$155k', order: 0 },
-  { company: 'Stripe', role: 'Software Engineer', status: Status.OFFER, salary: '$180k', order: 0 },
-  { company: 'Notion', role: 'Product Engineer', status: Status.REJECTED, order: 0 },
+  { company: 'Vercel', role: 'Frontend Engineer', status: 'APPLIED', salary: '$150k', order: 0 },
+  { company: 'Linear', role: 'Full Stack Engineer', status: 'PHONE_SCREEN', salary: '$160k', order: 0 },
+  { company: 'Supabase', role: 'Platform Engineer', status: 'INTERVIEW', salary: '$155k', order: 0 },
+  { company: 'Stripe', role: 'Software Engineer', status: 'OFFER', salary: '$180k', order: 0 },
+  { company: 'Notion', role: 'Product Engineer', status: 'REJECTED', order: 0 },
 ];
 
 async function main() {
@@ -714,8 +763,7 @@ Expected: FAIL — module not found.
 
 ```ts
 import { z } from 'zod';
-
-const STATUS = ['APPLIED', 'PHONE_SCREEN', 'INTERVIEW', 'OFFER', 'REJECTED'] as const;
+import { STATUSES } from '@/lib/types';
 
 const text = (max: number) => z.string().max(max).optional().or(z.literal(''));
 
@@ -734,12 +782,12 @@ export const updateApplicationSchema = createApplicationSchema.extend({
 
 export const updateStatusSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(STATUS),
+  status: z.enum(STATUSES),
 });
 
 export const reorderSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(STATUS),
+  status: z.enum(STATUSES),
   order: z.number().int().min(0),
 });
 
@@ -1247,7 +1295,8 @@ export function Card({
 
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import type { Application, Status } from '@prisma/client';
+import type { Application } from '@prisma/client';
+import type { Status } from '@/lib/types';
 import { Card } from './Card';
 
 const LABELS: Record<Status, string> = {
@@ -1285,12 +1334,11 @@ export function Column({
 
 import { useOptimistic, useState, useTransition } from 'react';
 import { DndContext, DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
-import type { Application, Status } from '@prisma/client';
+import type { Application } from '@prisma/client';
+import { STATUSES, type Status } from '@/lib/types';
 import { updateStatus } from '@/actions/applications';
 import { Column } from './Column';
 import { ApplicationForm } from './ApplicationForm';
-
-const STATUSES: Status[] = ['APPLIED', 'PHONE_SCREEN', 'INTERVIEW', 'OFFER', 'REJECTED'];
 
 export function Board({ initialApplications }: { initialApplications: Application[] }) {
   const [apps, setApps] = useState(initialApplications);
@@ -2184,27 +2232,28 @@ Expected: FAIL — module not found.
 ```ts
 import { prisma } from '@/lib/prisma';
 import { OwnerScope, ownerWhere } from '@/lib/owner';
-import type { Status } from '@prisma/client';
+import { STATUSES, type Status } from '@/lib/types';
 
-type AnalyticsRow = { status: Status; appliedAt: Date; updatedAt: Date };
+type AnalyticsRow = { status: string; appliedAt: Date; updatedAt: Date };
 
 export type Analytics = {
   total: number;
   statusBreakdown: Record<Status, number>;
   responseRate: number; // percentage past APPLIED
   volumeByWeek: { week: string; count: number }[];
-  staleApplications: { status: Status; appliedAt: Date }[];
+  staleApplications: { status: string; appliedAt: Date }[];
 };
 
-const ALL_STATUSES: Status[] = ['APPLIED', 'PHONE_SCREEN', 'INTERVIEW', 'OFFER', 'REJECTED'];
 const STALE_DAYS = 14;
 
 /** Pure aggregation over an application list. */
 export function computeAnalytics(rows: AnalyticsRow[]): Analytics {
   const statusBreakdown = Object.fromEntries(
-    ALL_STATUSES.map((s) => [s, 0]),
+    STATUSES.map((s) => [s, 0]),
   ) as Record<Status, number>;
-  for (const r of rows) statusBreakdown[r.status]++;
+  for (const r of rows) {
+    if (r.status in statusBreakdown) statusBreakdown[r.status as Status]++;
+  }
 
   const total = rows.length;
   const responded = total - statusBreakdown.APPLIED;
@@ -2877,16 +2926,16 @@ Expected: FAIL — module not found.
 
 ```ts
 import { prisma } from '@/lib/prisma';
-import { Status } from '@prisma/client';
+import { Status } from '@/lib/types';
 
 const DEMO_TTL_MS = 24 * 60 * 60 * 1000;
 
 const DEMO_APPS: Array<{ company: string; role: string; status: Status; salary?: string }> = [
-  { company: 'Vercel', role: 'Frontend Engineer', status: Status.APPLIED, salary: '$150k' },
-  { company: 'Linear', role: 'Full Stack Engineer', status: Status.PHONE_SCREEN, salary: '$160k' },
-  { company: 'Supabase', role: 'Platform Engineer', status: Status.INTERVIEW, salary: '$155k' },
-  { company: 'Stripe', role: 'Software Engineer', status: Status.OFFER, salary: '$180k' },
-  { company: 'Notion', role: 'Product Engineer', status: Status.REJECTED },
+  { company: 'Vercel', role: 'Frontend Engineer', status: 'APPLIED', salary: '$150k' },
+  { company: 'Linear', role: 'Full Stack Engineer', status: 'PHONE_SCREEN', salary: '$160k' },
+  { company: 'Supabase', role: 'Platform Engineer', status: 'INTERVIEW', salary: '$155k' },
+  { company: 'Stripe', role: 'Software Engineer', status: 'OFFER', salary: '$180k' },
+  { company: 'Notion', role: 'Product Engineer', status: 'REJECTED' },
 ];
 
 /** Seeds a demo session's board. Idempotent — no-op if data already exists. */
@@ -3161,17 +3210,44 @@ Expected: build completes with no type or lint errors.
 
 This app deploys to Vercel with a Supabase Postgres database.
 
+> **Important — dev uses SQLite, production uses Postgres.** The local
+> `prisma/schema.prisma` has `provider = "sqlite"` and the migrations under
+> `prisma/migrations/` are SQLite-specific. They cannot be applied to Postgres.
+> Deploying to Supabase requires a one-time provider switch (Step 2).
+
 ## 1. Database (Supabase)
 
 1. Create a Supabase project.
 2. Copy the connection string (use the pooled connection for serverless).
 3. This becomes `DATABASE_URL` in production.
 
-## 2. Run migrations against production
+## 2. Switch Prisma to Postgres and generate Postgres migrations
 
-```bash
-DATABASE_URL="<supabase-url>" npx prisma migrate deploy
-```
+1. In `prisma/schema.prisma`, change the datasource to:
+
+   ```prisma
+   datasource db {
+     provider = "postgresql"
+     url      = env("DATABASE_URL")
+   }
+   ```
+
+2. Optionally re-add Postgres `@db.Text` annotations to the long-text fields
+   (`User.resume`, `Application.jobDesc`, `Application.notes`, `AIAnalysis.result`,
+   and the `Account` token fields) for proper column types.
+3. Generate a fresh Postgres migration baseline against the Supabase database:
+
+   ```bash
+   DATABASE_URL="<supabase-url>" npx prisma migrate dev --name init_postgres
+   ```
+
+   (Do this in a separate branch — keep the SQLite migrations for local dev, or
+   commit to fully moving local dev to Postgres as well.)
+4. For subsequent deploys, apply migrations with:
+
+   ```bash
+   DATABASE_URL="<supabase-url>" npx prisma migrate deploy
+   ```
 
 ## 3. Google OAuth
 
@@ -3206,7 +3282,7 @@ a cleanup endpoint instead.
 
 - [ ] **Step 5: Update the README env section**
 
-In `README.md`, under "Set up environment variables", add a line noting that `DATABASE_URL` points at the Docker Postgres locally (`docker compose up -d`) and Supabase in production, and that Upstash/Google are optional in development. Keep the change to that one section.
+In `README.md`, under "Set up environment variables", add a line noting that `DATABASE_URL` is a local SQLite file in development (`file:./dev.db`) and a Supabase Postgres connection string in production (see `docs/DEPLOYMENT.md` for the provider switch), and that Upstash and Google OAuth are optional in development. Keep the change to that one section.
 
 - [ ] **Step 6: Commit**
 
