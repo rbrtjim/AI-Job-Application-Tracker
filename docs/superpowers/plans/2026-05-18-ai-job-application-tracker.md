@@ -45,7 +45,8 @@ lib/data/applications.ts           Read queries (ownership-scoped)
 lib/data/analytics.ts              Analytics aggregation
 lib/csv.ts                         CSV serialization
 
-actions/applications.ts            Server Actions (all writes)
+actions/application-core.ts        Scoped write logic (testable, NOT server actions)
+actions/applications.ts            Server Action wrappers (all writes)
 
 app/layout.tsx                     Root layout
 app/page.tsx                       Landing -> redirect
@@ -905,10 +906,10 @@ git commit -m "feat: add ownership-scoped application data layer"
 ### Task 9: Server Actions for application writes
 
 **Files:**
-- Create: `actions/applications.ts`
+- Create: `actions/application-core.ts`, `actions/applications.ts`
 - Test: `tests/actions-applications.test.ts`
 
-Server Actions read the owner scope from request context, so the test exercises the underlying logic by extracting a testable helper. We make the mutation logic a pure function `applyCreate` etc. that takes an explicit scope, and have the action wrap it.
+**Why two files (security-critical):** a file with the `'use server'` directive turns *every* export into a client-callable server action. The `*For` functions take an explicit `OwnerScope` argument — if they were exported from a `'use server'` file, a malicious client could call them with any victim's `userId` and write to that account. So the scoped core logic lives in `actions/application-core.ts` (a plain module, NOT `'use server'`), and `actions/applications.ts` (`'use server'`) exports only the thin wrapper actions, which resolve the scope server-side via `getOwnerScope()`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -917,7 +918,7 @@ Server Actions read the owner scope from request context, so the test exercises 
 ```ts
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { createApplicationFor, deleteApplicationFor } from '@/actions/applications';
+import { createApplicationFor, deleteApplicationFor } from '@/actions/application-core';
 
 const owner = 'test-action-user';
 
@@ -964,14 +965,11 @@ describe('deleteApplicationFor', () => {
 Run: `npm run test -- tests/actions-applications.test.ts`
 Expected: FAIL — module not found.
 
-- [ ] **Step 3: Write `actions/applications.ts`**
+- [ ] **Step 3: Write `actions/application-core.ts`** (a plain module — NO `'use server'`)
 
 ```ts
-'use server';
-
-import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
-import { OwnerScope, ownerWhere, getOwnerScope } from '@/lib/owner';
+import { OwnerScope, ownerWhere } from '@/lib/owner';
 import {
   createApplicationSchema,
   updateApplicationSchema,
@@ -980,7 +978,11 @@ import {
   idSchema,
 } from '@/lib/validation/application';
 
-// --- Testable core: explicit scope, no request context ---
+/**
+ * Scoped write logic. Every function takes an explicit OwnerScope and is the
+ * single place application rows are mutated. NOT exported as server actions —
+ * the `scope` argument is trusted, so these must never be client-callable.
+ */
 
 export async function createApplicationFor(scope: OwnerScope, raw: unknown) {
   const data = createApplicationSchema.parse(raw);
@@ -1038,8 +1040,24 @@ export async function deleteApplicationFor(scope: OwnerScope, id: string) {
   });
   if (result.count === 0) throw new Error('NOT_FOUND_OR_FORBIDDEN');
 }
+```
 
-// --- Server Action wrappers: resolve scope from request, revalidate ---
+- [ ] **Step 3b: Write `actions/applications.ts`** (the `'use server'` wrapper file)
+
+Every export here is a client-callable server action. Each resolves the owner scope server-side via `getOwnerScope()` — the client never supplies it.
+
+```ts
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { getOwnerScope } from '@/lib/owner';
+import {
+  createApplicationFor,
+  updateApplicationFor,
+  updateStatusFor,
+  reorderApplicationFor,
+  deleteApplicationFor,
+} from '@/actions/application-core';
 
 export async function createApplication(raw: unknown) {
   await createApplicationFor(await getOwnerScope(), raw);
