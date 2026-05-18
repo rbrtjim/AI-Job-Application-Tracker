@@ -84,11 +84,11 @@ npm install
 
 ### 2. Set up environment variables
 
-Create a `.env.local` file in the root:
+Create a `.env.local` file in the root (copy `.env.example` as a starting point):
 
 ```env
 # Database
-DATABASE_URL="postgresql://..."
+DATABASE_URL="file:./dev.db"
 
 # NextAuth
 NEXTAUTH_SECRET="your-secret"
@@ -103,6 +103,12 @@ GROQ_API_KEY="gsk_..."
 UPSTASH_REDIS_REST_URL="..."
 UPSTASH_REDIS_REST_TOKEN="..."
 ```
+
+**Dev vs production notes:**
+
+- `DATABASE_URL` — in development this is a local SQLite file (`file:./dev.db`). In production it is a Supabase Postgres connection string. Switching providers requires a one-time Prisma schema change; see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full walkthrough.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — optional in development. A credentials-based dev login is available when `NODE_ENV` is not `production`.
+- `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — optional in development. Without them the app falls back to an in-memory rate limiter.
 
 ### 3. Run database migrations
 
