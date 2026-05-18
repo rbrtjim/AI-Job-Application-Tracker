@@ -17,6 +17,7 @@ export default async function DashboardLayout({
         <Link href="/board" className="font-semibold">Board</Link>
         <Link href="/analytics">Analytics</Link>
         <Link href="/settings">Settings</Link>
+        <a href="/api/export" className="ml-auto text-blue-600 underline">Export CSV</a>
       </nav>
       <main className="p-6">{children}</main>
     </div>
