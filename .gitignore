@@ -43,3 +43,6 @@ next-env.d.ts
 *.db
 *.db-journal
 prisma/dev.db
+
+# Claude Code local settings
+.claude/settings.local.json
