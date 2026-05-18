@@ -37,7 +37,7 @@ Fixed by the README:
 | Styling      | Tailwind CSS                                      |
 | Auth         | NextAuth.js — Google OAuth (prod) + dev credentials |
 | AI           | Groq SDK — LLaMA 3.3 70B; Vercel AI SDK `streamText` + `@ai-sdk/groq` |
-| Database     | PostgreSQL — Supabase (prod), Docker Postgres (dev) |
+| Database     | SQLite (dev), Supabase Postgres (prod) — see §4.3 |
 | ORM          | Prisma                                            |
 | Drag & drop  | `@dnd-kit/core`                                   |
 | Charts       | Recharts                                          |
@@ -189,9 +189,16 @@ Plus NextAuth's `Account`, `Session`, `VerificationToken` models (Prisma adapter
 
 ### 4.3 Local database
 
-`docker-compose.yml` runs `postgres:16` so dev has full parity with Supabase
-(`@db.Text`, enums, migrations all behave identically). Production points
-`DATABASE_URL` at Supabase.
+Dev uses **SQLite** (a single `prisma/dev.db` file) for zero-install setup.
+SQLite has no native enum type, so the `Status` and `AnalysisType` enums shown
+above are modelled as `String` columns; allowed values live in `lib/types.ts`
+as TypeScript string-union types and are enforced by Zod at every boundary.
+`@db.Text` is Postgres-only and is omitted (SQLite strings are unbounded).
+
+Production uses **Supabase Postgres**. Because Prisma pins one `provider` per
+schema and migrations are provider-specific, deploying requires a one-time
+switch of the Prisma `provider` to `postgresql` and regenerating migrations —
+documented in `docs/DEPLOYMENT.md`.
 
 ---
 
