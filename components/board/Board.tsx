@@ -1,6 +1,6 @@
 'use client';
 
-import { useOptimistic, useState, useTransition } from 'react';
+import { useEffect, useOptimistic, useState, useTransition } from 'react';
 import { DndContext, DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { Application } from '@prisma/client';
 import { STATUSES, type Status } from '@/lib/types';
@@ -12,6 +12,7 @@ export function Board({
   initialApplications, resume,
 }: { initialApplications: Application[]; resume: string }) {
   const [apps, setApps] = useState(initialApplications);
+  useEffect(() => { setApps(initialApplications); }, [initialApplications]);
   const [optimisticApps, moveOptimistic] = useOptimistic(
     apps,
     (state, move: { id: string; status: Status }) =>

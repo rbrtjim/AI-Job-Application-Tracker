@@ -109,7 +109,7 @@ export function ApplicationForm({
 
           {error && <p className="text-sm text-red-600">{error}</p>}
 
-          {application && form.jobDesc && (
+          {form.jobDesc && (
             <div className="mt-2 flex flex-col gap-2 border-t border-slate-200 pt-3">
               <CoverLetterPanel jobDescription={form.jobDesc} resume={resume}
                 company={form.company} role={form.role} />
