@@ -3,6 +3,8 @@ import { guardAiRequest } from '@/lib/ai/guard';
 import { aiRequestSchema } from '@/lib/validation/ai';
 import { parseMatchScore } from '@/lib/ai/match-score';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(req: Request) {
   const guard = await guardAiRequest(req);
   if (!guard.ok) return Response.json({ error: guard.message }, { status: guard.status });

@@ -2,6 +2,8 @@ import { getOwnerScope, ownerWhere } from '@/lib/owner';
 import { prisma } from '@/lib/prisma';
 import { toCsv } from '@/lib/csv';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   let scope;
   try {

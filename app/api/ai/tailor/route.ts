@@ -3,6 +3,8 @@ import { groqAI, GROQ_MODEL } from '@/lib/groq';
 import { guardAiRequest } from '@/lib/ai/guard';
 import { aiRequestSchema } from '@/lib/validation/ai';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(req: Request) {
   const guard = await guardAiRequest(req);
   if (!guard.ok) return new Response(guard.message, { status: guard.status });
